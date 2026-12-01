@@ -5,7 +5,9 @@
 
 #=======================================================
 
-exports.is_dict = is_dict = (o) -> typeof(o) is 'object' and not Array.isArray(o) and o?
+exports.is_dict = is_dict = (o) ->
+  (o? and typeof(o) is 'object' and not Array.isArray(o) and
+  Object.getPrototypeOf(o) is Object.prototype)
 exports.is_array = (o) -> typeof(o) is 'object' and Array.isArray(o)
 exports.is_string = (s) -> typeof(s) is 'string' and s.length > 0
 exports.is_uid = (u) -> is_hex(u, 16)
@@ -13,8 +15,9 @@ exports.is_prev = (p) -> not(p?) or is_hex(p, 32)
 exports.is_inner_link_hash = (h) -> is_hex(h, 32)
 exports.is_kid = (h) -> is_hex(h,35)
 exports.is_int = is_int = (s) ->
+    return false unless Number.isSafeInteger(s)
     n = Math.floor Number s
-    return typeof(s) is 'number' and (n isnt Infinity) and (n is s) and n >= 0
+    return (n is s) and n >= 0
 exports.decode_hex = decode_hex = (s) ->
   return null unless typeof(s) is 'string'
   buf = Buffer.from s, 'hex'

@@ -433,6 +433,34 @@ exports.test_is_dict = (T, cb) ->
 
   cb null
 
+exports.test_is_int = (T, cb) ->
+  {is_int} = parse3
+  T.assert is_int(0)
+  T.assert is_int(1)
+  T.assert is_int(Number.MAX_SAFE_INTEGER)
+  # -0 >= 0, and it is a safe integer.
+  T.assert is_int(JSON.parse('-0'))
+
+  T.assert not is_int(-1)
+  T.assert not is_int(1.5)
+  T.assert not is_int(Number.MAX_SAFE_INTEGER + 1)
+  T.assert not is_int(1e308)
+  T.assert not is_int(Infinity)
+  T.assert not is_int(NaN)
+
+  # Number('123') and Number([1]) are integers. is_int must not coerce.
+  T.assert not is_int('123')
+  T.assert not is_int('1e2')
+  T.assert not is_int([1])
+  T.assert not is_int(null)
+  T.assert not is_int(undefined)
+  T.assert not is_int(true)
+  # Number() throws when both toString and valueOf are non-functions.
+  T.assert not is_int({ toString : 1, valueOf : 1 })
+
+  cb null
+
+
 exports.test_dearmor_dict = (T, cb) ->
   out = parse3.dearmor_dict {}
   T.equal Object.keys(out).length, 0, "empty object is accepted"

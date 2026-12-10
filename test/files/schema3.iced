@@ -1,4 +1,5 @@
 schema = require '../../lib/schema3'
+parse3 = require '../../lib/parse3'
 {pack,unpack} = require 'purepack'
 
 # These collide with Object.prototype and with lookups like obj[k] /
@@ -254,5 +255,332 @@ exports.dict_weird_schema_keys = (T, cb) ->
     threw = e
   T.assert threw?, "set_key rejects __proto__"
   T.equal threw?.message, "schema key name is not allowed: __proto__"
+
+  cb null
+
+# Deep enough that coercing it to a string overflows the stack.
+s_deep_array = do ->
+  a = []
+  for i in [0...100000]
+    a = [a]
+  a
+# Same as deep array, but in string form. JSON.stringify of that value overflows
+# the stack.
+s_deep_array_str = '['.repeat(10000) + '[]' + ']'.repeat(10000)
+# Deep enough that JSON.stringify overflows the stack. Object toString does not
+# walk it.
+s_deep_obj = do ->
+  o = {}
+  for i in [0...10000]
+    o = { a : o }
+  o
+# Key long enough to blow up a path or an error string.
+s_long_key_obj = {}
+s_long_key_obj['k'.repeat(10000)] = 1
+# 👍 is one code point and two UTF-16 code units. string length counts code units.
+s_emoji = '\uD83D\uDC4D'
+weird_inputs = [
+  [ "deeply nested array", s_deep_array ]
+  [ "deeply nested array string", s_deep_array_str ]
+  [ "deeply nested array string syntax error", s_deep_array_str.slice(0,-1) ]
+  [ 'object w/ nested array', { x : s_deep_array } ]
+  [ 'object w/ nested array 2', { toString : s_deep_array } ]
+  [ 'noncallable toString', { toString : 1 } ]
+  # Number() throws when both toString and valueOf are non-functions, and a
+  # deep array on either one overflows if it is actually invoked.
+  [ 'noncallable valueOf', { valueOf : 1 } ]
+  [ 'noncallable toString and valueOf', { toString : 1, valueOf : 1 } ]
+  [ 'null valueOf', { valueOf : null } ]
+  [ 'null toString', { toString : null } ]
+  [ 'valueOf deep array', { valueOf : s_deep_array } ]
+  [ 'toString and valueOf deep array', { toString : s_deep_array, valueOf : s_deep_array } ]
+  # Catch code that is not careful when checking if object is an array and
+  # checks `length` unconditionally. A string or infinite length changes the
+  # loop; 1e309 is Infinity.
+  [ 'object with "length" 1', { length : 1} ]
+  [ 'object with "length" 1000', { length : 1000} ]
+  [ 'indexed keys', { '0' : 'a', '1' : 'b' } ]
+  [ 'indexed keys with length', { '0' : 'a', length : 2 } ]
+  [ 'string length', { length : '1000' } ]
+  [ 'negative length', { length : -1 } ]
+  [ 'fractional length', { length : 1.5 } ]
+  [ 'null length', { length : null } ]
+  [ 'true length', { length : true } ]
+  [ 'infinite length', { length : 1e309 } ]
+  [ 'length pointing at a deep array', { length : 1, '0' : s_deep_array } ]
+  # is_int coerces with Number before checking typeof, and accepts every
+  # finite whole double. The strings and arrays are what that coercion would
+  # accept if the typeof check moved.
+  [ 'zero', 0 ]
+  [ 'negative zero', JSON.parse('-0') ]
+  [ 'negative one', -1 ]
+  [ 'one and a half', 1.5 ]
+  [ 'tiny fraction', 1e-10 ]
+  [ 'max safe integer', 9007199254740991 ]
+  [ 'integer past the safe range', 9007199254740993 ]
+  [ 'finite huge integer', 1e308 ]
+  [ 'overflow to Infinity', JSON.parse('1e309') ]
+  [ 'overflow to -Infinity', JSON.parse('-1e309') ]
+  [ 'numeric string', '123' ]
+  [ 'numeric string with space', ' 123' ]
+  [ 'empty string', '' ]
+  [ 'hex-looking number string', '0x10' ]
+  [ 'exponent string', '1e2' ]
+  [ 'overflow exponent string', '1e309' ]
+  [ 'empty array', [] ]
+  [ 'array of zero', [0] ]
+  [ 'array of one', [1] ]
+  [ 'array of two numbers', [1, 2] ]
+  # Keys JSON.parse keeps. Dots make a "."-joined path look nested. __proto__
+  # has to be parsed: an object literal would set [[Prototype]] instead.
+  # \u043e is a Cyrillic o, so the key only looks like __proto__.
+  [ 'empty key', { '' : 1 } ]
+  [ 'empty key empty string', { '' : '' } ]
+  [ 'dotted key', { 'a.b' : 1 } ]
+  [ 'dotted index key', { 'a.0' : 1 } ]
+  [ 'newline key', { '\n' : 1 } ]
+  [ 'space key', { ' ' : 1 } ]
+  [ 'nul key', { '\u0000' : 1 } ]
+  [ 'own __proto__ null', JSON.parse('{"__proto__":null}') ]
+  [ 'own __proto__ object', JSON.parse('{"__proto__":{"admin":true}}') ]
+  [ 'nested own __proto__', JSON.parse('{"a":{"__proto__":1}}') ]
+  [ 'constructor.prototype', { constructor : { prototype : { admin : true } } } ]
+  [ 'long key', s_long_key_obj ]
+  [ 'lookalike __proto__ key', { '__pr\u043eto__' : 1 } ]
+  # Empty and null shapes.
+  [ 'empty object', {} ]
+  [ 'array of empty object', [{}] ]
+  [ 'array of empty array', [[]] ]
+  [ 'object with empty array', { a : [] } ]
+  [ 'object with empty object', { a : {} } ]
+  [ 'array of null', [null] ]
+  [ 'array of empty string', [''] ]
+  [ 'null property', { a : null } ]
+  [ 'array of null property', { a : [null] } ]
+  [ 'empty string property', { a : '' } ]
+  # Strings that bother string checks, hex convert, or UTF-16 length.
+  [ 'space string', ' ' ]
+  [ 'nul string', '\u0000' ]
+  [ 'lone surrogate', '\uD800' ]
+  [ 'bom string', '\uFEFF' ]
+  [ 'emoji', s_emoji ]
+  [ 'emoji run', s_emoji.repeat(10000) ]
+  [ 'string true', 'true' ]
+  [ 'string null', 'null' ]
+  [ 'string array', '[]' ]
+  [ 'string object', '{}' ]
+  [ 'hex zero', '0' ]
+  [ 'bad hex', 'gg' ]
+  [ 'odd hex', 'abc' ]
+  [ 'upper hex', 'AA' ]
+  [ '0x hex', '0x10' ]
+  [ 'deeply nested object', s_deep_obj ]
+  [ 'true', true ]
+  [ 'false', false ]
+  [ 'null', null ]
+  [ 'string', 'hello' ]
+  [ 'one-element array', ['a'] ]
+  # May come from purepack
+  [ 'buffer', Buffer.from('hello') ]
+]
+
+# is_* predicates should return a boolean. dearmor_dict, unpack_dict, and unhex
+# throw on bad input, so they are out of this loop. is_hex takes a length; the
+# value does not matter here.
+exports.test_parse = (T, cb) ->
+  for name, fn of parse3
+    continue unless typeof fn is 'function'
+    continue unless name.startsWith 'is_'
+    for [label, value] in weird_inputs
+      threw = null
+      try
+        if name is 'is_hex'
+          fn value, 16
+        else
+          fn value
+      catch e
+        threw = e
+      T.assert not threw?, "#{name} threw on #{label}: #{threw?.message}"
+      break if threw
+  cb null
+
+exports.test_is_dict = (T, cb) ->
+  {is_dict} = parse3
+  T.assert is_dict({})
+  T.assert is_dict({ a : 1 })
+  T.assert is_dict({ a : 1, b : { c : 2 } })
+
+  T.assert not is_dict([])
+  T.assert not is_dict([1,2,3])
+  T.assert not is_dict(Buffer.from('test'))
+  T.assert not is_dict(0)
+  T.assert not is_dict('hello')
+  T.assert not is_dict(undefined)
+  T.assert not is_dict(null)
+  T.assert not is_dict(new Uint8Array())
+  T.assert not is_dict(/hello/)
+  T.assert not is_dict(new Date())
+
+  # Prototype is explicitely checked, mostly to rule out Buffers, Uint8Arrays
+  # etc.
+  obj = {}
+  parent = { foo : 'bar' }
+  T.assert not is_dict(Object.setPrototypeOf(obj, parent))
+
+  # Sketchy, but still dicts:
+  T.assert is_dict(JSON.parse('{"__proto__":1}'))
+  T.assert is_dict({ toString: 1 })
+
+  cb null
+
+exports.test_is_int = (T, cb) ->
+  {is_int} = parse3
+  T.assert is_int(0)
+  T.assert is_int(1)
+  T.assert is_int(Number.MAX_SAFE_INTEGER)
+  # -0 >= 0, and it is a safe integer.
+  T.assert is_int(JSON.parse('-0'))
+
+  T.assert not is_int(-1)
+  T.assert not is_int(1.5)
+  T.assert not is_int(Number.MAX_SAFE_INTEGER + 1)
+  T.assert not is_int(1e308)
+  T.assert not is_int(Infinity)
+  T.assert not is_int(NaN)
+
+  # Number('123') and Number([1]) are integers. is_int must not coerce.
+  T.assert not is_int('123')
+  T.assert not is_int('1e2')
+  T.assert not is_int([1])
+  T.assert not is_int(null)
+  T.assert not is_int(undefined)
+  T.assert not is_int(true)
+  # Number() throws when both toString and valueOf are non-functions.
+  T.assert not is_int({ toString : 1, valueOf : 1 })
+
+  cb null
+
+
+exports.test_dearmor_dict = (T, cb) ->
+  out = parse3.dearmor_dict {}
+  T.equal Object.keys(out).length, 0, "empty object is accepted"
+
+  out = parse3.dearmor_dict { hi : "aGk=", empty : "" }
+  T.assert Buffer.isBuffer(out.hi), "canonical value is a buffer"
+  T.equal out.hi.toString(), "hi", "canonical value decodes"
+  T.assert Buffer.isBuffer(out.empty) and out.empty.length is 0, "empty string is canonical"
+
+  for [label, value] in [
+    [ "null", null ]
+    [ "array", [] ]
+    [ "string", "aGk=" ]
+    [ "number", 1 ]
+  ]
+    err = null
+    try
+      parse3.dearmor_dict value
+    catch e
+      err = e
+    T.assert err?, "#{label} is rejected"
+    T.equal err?.message, "need an object of encodings"
+
+  # Missing padding and an embedded space both decode, then fail the round trip.
+  for [label, value] in [
+    [ "unpadded", "YQ" ]
+    [ "embedded space", "aG k=" ]
+  ]
+    err = null
+    try
+      parse3.dearmor_dict { hi : value }
+    catch e
+      err = e
+    T.assert err?, "#{label} base64 is rejected"
+    T.equal err?.message, "non-canonical base64-encoding in hi"
+
+  # Buffer.from accepts an array of bytes, then the round trip fails.
+  err = null
+  try
+    parse3.dearmor_dict { hi : [104, 105] }
+  catch e
+    err = e
+  T.assert err?, "array value is rejected"
+  T.equal err?.message, "non-canonical base64-encoding in hi"
+
+  # Buffer.from throws before the canonical check when the value is not a
+  # string, Buffer, or array.
+  for [label, value] in [
+    [ "number", 1 ]
+    [ "null", null ]
+    [ "object", { toString : 1 } ]
+  ]
+    err = null
+    try
+      parse3.dearmor_dict { hi : value }
+    catch e
+      err = e
+    T.assert err?, "#{label} value is rejected"
+    T.assert (err instanceof TypeError), "#{label} value throws TypeError"
+
+  cb null
+
+exports.test_unpack_dict = (T, cb) ->
+  out = parse3.unpack_dict {}
+  T.equal Object.keys(out).length, 0, "empty object is accepted"
+
+  packed = pack { a : 1 }
+  out = parse3.unpack_dict { obj : packed, n : pack 7 }
+  T.equal out.obj.a, 1, "packed object unpacks"
+  T.equal out.n, 7, "packed number unpacks"
+
+  for [label, value] in [
+    [ "null", null ]
+    [ "array", [] ]
+    [ "string", "hi" ]
+    [ "number", 1 ]
+  ]
+    err = null
+    try
+      parse3.unpack_dict value
+    catch e
+      err = e
+    T.assert err?, "#{label} is rejected"
+    T.equal err?.message, "need an object of packed objects"
+
+  # Both unpack, then the repack is shorter than the input.
+  # "hello" starts with a positive fixint, so the leftover bytes are ignored.
+  for [label, value] in [
+    [ "trailing byte", Buffer.concat [packed, Buffer.from [0]] ]
+    [ "fixint with leftover bytes", Buffer.from "hello" ]
+  ]
+    err = null
+    try
+      parse3.unpack_dict { obj : value }
+    catch e
+      err = e
+    T.assert err?, "#{label} is rejected"
+    T.equal err?.message, "strict decoding requirement failed"
+
+  for [label, value] in [
+    [ "truncated buffer", packed.slice 0, packed.length - 1 ]
+    [ "empty buffer", Buffer.alloc 0 ]
+    [ "number", 1 ]
+    [ "null", null ]
+    [ "object", { toString : 1 } ]
+  ]
+    err = null
+    try
+      parse3.unpack_dict { obj : value }
+    catch e
+      err = e
+    T.assert err?, "#{label} value is rejected"
+    T.equal err?.message, "read off end of buffer"
+
+  err = null
+  try
+    parse3.unpack_dict { obj : "hi" }
+  catch e
+    err = e
+  T.assert err?, "string value is rejected"
+  T.assert (err instanceof TypeError), "string value throws TypeError"
 
   cb null

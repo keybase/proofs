@@ -1,0 +1,16 @@
+package.json
+  h_f21e4bfbe3ac62 3
+CHANGELOG.md
+  h_f21e4bfbe3ac62 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.16",
+  "base_commit_sha": "737b47d23a149043a62c071d2af3c2892726163c",
+  "prompts": {},
+  "humans": {
+    "h_f21e4bfbe3ac62": {
+      "author": "Michał Zochniak <michal.zochniak@zoom.us>"
+    }
+  }
+}

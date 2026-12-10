@@ -288,7 +288,9 @@ class Base
   #------
 
   _v_check_fingerprint : (key) ->
-    if not (key_id = key?.key_id)?
+    if @km().get_type() isnt 'pgp'
+      new Error "Not PGP key"
+    else if not (key_id = key?.key_id)?
       new Error "Needed a body.key.key_id but none given"
     else if not bufeq_secure (a = @km().get_pgp_key_id()), (Buffer.from key_id, "hex")
       new Error "Verification key doesn't match packet (via key ID): #{errsan a.toString('hex')} != #{errsan key_id}"

@@ -63,6 +63,9 @@ _parse_inputs = ({armored, km, skip_inner, check_params}) ->
   unless km?
     return errout "need non-null KeyManager km"
 
+  unless km.get_type() is 'kb'
+    return errout "not a NaCl KeyManager"
+
   unless check_params?
     return errout "need check_params"
 

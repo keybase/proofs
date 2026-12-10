@@ -1,0 +1,14 @@
+src/alloc3.iced
+  h_f21e4bfbe3ac62 66-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.16",
+  "base_commit_sha": "9bf1721dab9c6cf3589a7fe117988e59758e98ec",
+  "prompts": {},
+  "humans": {
+    "h_f21e4bfbe3ac62": {
+      "author": "Michał Zochniak <michal.zochniak@zoom.us>"
+    }
+  }
+}
